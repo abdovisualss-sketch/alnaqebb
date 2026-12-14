@@ -54,7 +54,45 @@ class Result {
       );
 }
 
-const grades = ['الأول الإعدادي', 'الثاني الإعدادي', 'الثالث الإعدادي', 'الثانوية العامة'];
+const grades = [
+  'الأول الإعدادي',
+  'الثاني الإعدادي',
+  'الثالث الإعدادي',
+  'الأول الثانوي (بكالوريا)',
+  'الثاني الثانوي (بكالوريا)',
+  'الثالث الثانوي (بكالوريا)',
+  'الثانوية العامة (نظام قديم)',
+];
+
+const governorates = [
+  'القاهرة',
+  'الجيزة',
+  'الإسكندرية',
+  'الدقهلية',
+  'البحر الأحمر',
+  'البحيرة',
+  'الفيوم',
+  'الغربية',
+  'الإسماعيلية',
+  'المنوفية',
+  'المنيا',
+  'القليوبية',
+  'الوادي الجديد',
+  'السويس',
+  'أسوان',
+  'أسيوط',
+  'بني سويف',
+  'بورسعيد',
+  'دمياط',
+  'الشرقية',
+  'جنوب سيناء',
+  'كفر الشيخ',
+  'مطروح',
+  'الأقصر',
+  'قنا',
+  'شمال سيناء',
+  'سوهاج',
+];
 
 const lessons = [
   Lesson('مقدمة الوحدة', 'النحو', '', 'تمهيد للوحدة وأهدافها. أضف ملخص الدرس هنا.', []),
@@ -99,6 +137,9 @@ class AppState extends ChangeNotifier {
 
   String? name;
   String grade = 'الثالث الإعدادي';
+  String phone = '';
+  String governorate = 'القاهرة';
+  String address = '';
   int xp = 0;
   final results = <Result>[];
 
@@ -109,6 +150,11 @@ class AppState extends ChangeNotifier {
   bool get loggedIn => name != null || _sb.auth.currentUser != null;
   int get level => xp ~/ 100 + 1;
   double get progress => (xp % 100) / 100;
+
+  String get fullLocation {
+    if (address.trim().isEmpty) return governorate;
+    return '$governorate - ${address.trim()}';
+  }
 
   void _listenAuth() {
     _authSub?.cancel();
@@ -127,14 +173,23 @@ class AppState extends ChangeNotifier {
       final user = _sb.auth.currentUser;
       if (user == null) return;
 
+      final meta = user.userMetadata ?? {};
       final row = await _sb.from('profiles').select().eq('id', user.id).maybeSingle();
       if (row != null) {
         name = (row['name'] as String?)?.trim().isNotEmpty == true
             ? row['name'].toString()
-            : (user.email?.split('@').first ?? name);
+            : (meta['name']?.toString() ?? user.email?.split('@').first ?? name);
         if (row['grade'] != null && row['grade'].toString().isNotEmpty) {
           grade = row['grade'].toString();
+        } else if (meta['grade'] != null) {
+          grade = meta['grade'].toString();
         }
+        phone = (row['phone'] ?? meta['phone'] ?? phone).toString();
+        if ((row['governorate'] ?? meta['governorate']) != null &&
+            (row['governorate'] ?? meta['governorate']).toString().isNotEmpty) {
+          governorate = (row['governorate'] ?? meta['governorate']).toString();
+        }
+        address = (row['address'] ?? meta['address'] ?? address).toString();
         xp = (row['xp'] as num?)?.toInt() ?? xp;
         results.clear();
         if (row['results'] is List) {
@@ -147,7 +202,11 @@ class AppState extends ChangeNotifier {
           }
         }
       } else {
-        name ??= user.email?.split('@').first ?? 'طالب';
+        name ??= meta['name']?.toString() ?? user.email?.split('@').first ?? 'طالب';
+        if (meta['grade'] != null) grade = meta['grade'].toString();
+        if (meta['phone'] != null) phone = meta['phone'].toString();
+        if (meta['governorate'] != null) governorate = meta['governorate'].toString();
+        if (meta['address'] != null) address = meta['address'].toString();
         await _syncProfile();
       }
       notifyListeners();
@@ -162,6 +221,9 @@ class AppState extends ChangeNotifier {
         'id': user.id,
         'name': name,
         'grade': grade,
+        'phone': phone,
+        'governorate': governorate,
+        'address': address,
         'xp': xp,
         'results': results.map((e) => e.toJson()).toList(),
         'updated_at': DateTime.now().toIso8601String(),
@@ -169,15 +231,27 @@ class AppState extends ChangeNotifier {
     } catch (_) {}
   }
 
-  void login(String n, [String? g]) {
+  void login(
+    String n, [
+    String? g,
+    String? studentPhone,
+    String? studentGov,
+    String? studentAddress,
+  ]) {
     name = n;
-    if (g != null) grade = g;
+    if (g != null && g.isNotEmpty) grade = g;
+    if (studentPhone != null && studentPhone.isNotEmpty) phone = studentPhone;
+    if (studentGov != null && studentGov.isNotEmpty) governorate = studentGov;
+    if (studentAddress != null && studentAddress.isNotEmpty) address = studentAddress;
     notifyListeners();
     unawaited(_syncProfile());
   }
 
   void logout() {
     name = null;
+    phone = '';
+    governorate = 'القاهرة';
+    address = '';
     xp = 0;
     results.clear();
     notifyListeners();

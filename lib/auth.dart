@@ -18,15 +18,24 @@ class _AuthPageState extends State<AuthPage> {
   String? _errorMsg;
 
   final _k = GlobalKey<FormState>();
-  String name = '', grade = 'الثالث الإعدادي', email = '', password = '', code = '';
+  String name = '',
+      grade = 'الثالث الإعدادي',
+      phone = '',
+      governorate = 'القاهرة',
+      address = '',
+      email = '',
+      password = '',
+      code = '';
 
   SupabaseClient get _sb => Supabase.instance.client;
 
-  InputDecoration _dec(String l, IconData i, {Widget? suffix}) {
+  InputDecoration _dec(String l, IconData i, {Widget? suffix, String? hint}) {
     OutlineInputBorder b(Color c, [double w = 1]) =>
         OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: w));
     return InputDecoration(
       labelText: l,
+      hintText: hint,
+      hintStyle: sans(14, c: C.muted.withAlpha(160)),
       labelStyle: sans(15, c: C.muted),
       prefixIcon: Icon(i, color: C.brown),
       suffixIcon: suffix,
@@ -41,9 +50,11 @@ class _AuthPageState extends State<AuthPage> {
   Widget _f(
     String label,
     IconData ic, {
+    String? hint,
     bool obscure = false,
     bool ltr = false,
     bool enabled = true,
+    int maxLines = 1,
     TextInputType? keyboardType,
     bool isPassword = false,
     ValueChanged<String>? on,
@@ -52,6 +63,7 @@ class _AuthPageState extends State<AuthPage> {
       TextFormField(
         enabled: enabled,
         obscureText: obscure,
+        maxLines: maxLines,
         textDirection: ltr ? TextDirection.ltr : null,
         keyboardType: keyboardType,
         onChanged: on,
@@ -60,6 +72,7 @@ class _AuthPageState extends State<AuthPage> {
         decoration: _dec(
           label,
           ic,
+          hint: hint,
           suffix: isPassword
               ? IconButton(
                   icon: Icon(_obscurePass ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: C.muted),
@@ -79,19 +92,29 @@ class _AuthPageState extends State<AuthPage> {
     });
 
     final cleanName = name.trim().isNotEmpty ? name.trim() : 'طالبنا';
+    final cleanPhone = phone.trim();
+    final cleanAddress = address.trim();
     final cleanEmail = email.trim().toLowerCase();
+
+    final userMeta = {
+      'name': cleanName,
+      'grade': grade,
+      'phone': cleanPhone,
+      'governorate': governorate,
+      'address': cleanAddress,
+    };
 
     try {
       if (signup) {
         final res = await _sb.auth.signUp(
           email: cleanEmail,
           password: password,
-          data: {'name': cleanName, 'grade': grade},
+          data: userMeta,
         );
 
         // لو تأكيد البريد غير مفعل في Supabase، يدخل مباشرة
         if (res.session != null) {
-          app.login(cleanName, grade);
+          app.login(cleanName, grade, cleanPhone, governorate, cleanAddress);
           await app.loadProfile();
           if (!mounted) return;
           context.go('/profile');
@@ -116,7 +139,7 @@ class _AuthPageState extends State<AuthPage> {
       await _sb.auth.signInWithOtp(
         email: cleanEmail,
         shouldCreateUser: signup,
-        data: signup ? {'name': cleanName, 'grade': grade} : null,
+        data: signup ? userMeta : null,
       );
 
       if (!mounted) return;
@@ -154,6 +177,8 @@ class _AuthPageState extends State<AuthPage> {
     });
 
     final cleanName = name.trim().isNotEmpty ? name.trim() : 'طالبنا';
+    final cleanPhone = phone.trim();
+    final cleanAddress = address.trim();
     final cleanEmail = email.trim().toLowerCase();
 
     try {
@@ -164,7 +189,7 @@ class _AuthPageState extends State<AuthPage> {
       );
 
       if (signup) {
-        app.login(cleanName, grade);
+        app.login(cleanName, grade, cleanPhone, governorate, cleanAddress);
       } else {
         app.login(app.name ?? cleanName);
       }
@@ -220,11 +245,56 @@ class _AuthPageState extends State<AuthPage> {
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     _f('الاسم بالكامل', Icons.person_outline, on: (v) => name = v),
                     const SizedBox(height: 14),
+                    _f(
+                      'رقم تليفون الطالب',
+                      Icons.phone_android_outlined,
+                      hint: '01xxxxxxxxx',
+                      ltr: true,
+                      keyboardType: TextInputType.phone,
+                      on: (v) => phone = v,
+                      validator: (v) {
+                        final val = (v ?? '').trim();
+                        if (val.isEmpty) return 'مطلوب';
+                        if (!RegExp(r'^01[0125][0-9]{8}$').hasMatch(val)) {
+                          return 'أدخل رقم موبايل صحيح مكون من ١١ رقم';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
                       value: grade,
-                      items: [for (final g in grades) DropdownMenuItem(value: g, child: Text(g, style: sans(16, w: FontWeight.w700)))],
+                      isExpanded: true,
+                      items: [
+                        for (final g in grades)
+                          DropdownMenuItem(value: g, child: Text(g, style: sans(15, w: FontWeight.w700)))
+                      ],
                       onChanged: (v) => setState(() => grade = v!),
-                      decoration: _dec('الصف الدراسي', Icons.school_outlined),
+                      decoration: _dec('المرحلة / الصف الدراسي', Icons.school_outlined),
+                    ),
+                    const SizedBox(height: 14),
+                    DropdownButtonFormField<String>(
+                      value: governorate,
+                      isExpanded: true,
+                      items: [
+                        for (final gov in governorates)
+                          DropdownMenuItem(value: gov, child: Text(gov, style: sans(15, w: FontWeight.w700)))
+                      ],
+                      onChanged: (v) => setState(() => governorate = v!),
+                      decoration: _dec('المحافظة', Icons.map_outlined),
+                    ),
+                    const SizedBox(height: 14),
+                    _f(
+                      'مكان الطالب التفصيلي (المركز / المدينة / الشارع)',
+                      Icons.location_on_outlined,
+                      hint: 'مثال: مدينة نصر أو مركز ببا',
+                      on: (v) => address = v,
+                      validator: (v) {
+                        if (v == null || v.trim().length < 2) {
+                          return 'اكتب مكانك بشكل مختصر';
+                        }
+                        return null;
+                      },
                     ),
                     const SizedBox(height: 14),
                   ])
@@ -319,7 +389,7 @@ class _AuthPageState extends State<AuthPage> {
         child: SingleChildScrollView(
           padding: EdgeInsets.all(n ? 24 : 40),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 460),
+            constraints: const BoxConstraints(maxWidth: 480),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [top, const SizedBox(height: 36), _form()]),
           ),
         ),
