@@ -1,12 +1,28 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'auth.dart';
 import 'core.dart';
 import 'home.dart';
 import 'lesson.dart';
 import 'profile.dart';
 
-void main() => runApp(const NaqebApp());
+const String kSupabaseUrl = 'https://ajudzmdlsbomdtjjxzkj.supabase.co';
+const String kSupabasePublishableKey =
+    'sb_publishable_xHcEVa_TyG0SbTKY0DoVjQ_7DbSyn_S';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(
+    url: kSupabaseUrl,
+    anonKey: kSupabasePublishableKey,
+  );
+
+  runApp(const NaqebApp());
+}
+
+final supabase = Supabase.instance.client;
 
 final _router = GoRouter(
   refreshListenable: app,

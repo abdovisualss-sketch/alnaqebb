@@ -8,6 +8,7 @@ dependencies:
   flutter:
     sdk: flutter
   go_router: ^14.6.2
+  supabase_flutter: ^2.18.5
   youtube_player_iframe: ^5.2.0
 flutter:
   uses-material-design: true

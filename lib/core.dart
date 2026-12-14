@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'scene.dart';
 
 class C {
@@ -42,6 +44,14 @@ class Result {
   final String title;
   final int score, total;
   const Result(this.title, this.score, this.total);
+
+  Map<String, dynamic> toJson() => {'title': title, 'score': score, 'total': total};
+
+  factory Result.fromJson(Map<String, dynamic> json) => Result(
+        (json['title'] ?? '').toString(),
+        (json['score'] as num?)?.toInt() ?? 0,
+        (json['total'] as num?)?.toInt() ?? 0,
+      );
 }
 
 const grades = ['الأول الإعدادي', 'الثاني الإعدادي', 'الثالث الإعدادي', 'الثانوية العامة'];
@@ -82,19 +92,88 @@ final medals = [
   Medal('أسطورة', 'اجمع ٣٠٠ نقطة', Icons.military_tech_outlined, (s) => s.xp >= 300),
 ];
 
-// حالة التطبيق (في الذاكرة الآن - اربطها بـ Firebase/Supabase لحفظ البيانات)
+// حالة التطبيق (مربوطة بـ Supabase مع إبقاء التوافق الكامل مع واجهة التطبيق)
 class AppState extends ChangeNotifier {
+  SupabaseClient get _sb => Supabase.instance.client;
+  StreamSubscription<AuthState>? _authSub;
+
   String? name;
   String grade = 'الثالث الإعدادي';
   int xp = 0;
   final results = <Result>[];
-  bool get loggedIn => name != null;
+
+  AppState() {
+    _listenAuth();
+  }
+
+  bool get loggedIn => name != null || _sb.auth.currentUser != null;
   int get level => xp ~/ 100 + 1;
   double get progress => (xp % 100) / 100;
+
+  void _listenAuth() {
+    _authSub?.cancel();
+    try {
+      _authSub = _sb.auth.onAuthStateChange.listen((data) async {
+        final user = data.session?.user;
+        if (user != null) {
+          await loadProfile();
+        }
+      });
+    } catch (_) {}
+  }
+
+  Future<void> loadProfile() async {
+    try {
+      final user = _sb.auth.currentUser;
+      if (user == null) return;
+
+      final row = await _sb.from('profiles').select().eq('id', user.id).maybeSingle();
+      if (row != null) {
+        name = (row['name'] as String?)?.trim().isNotEmpty == true
+            ? row['name'].toString()
+            : (user.email?.split('@').first ?? name);
+        if (row['grade'] != null && row['grade'].toString().isNotEmpty) {
+          grade = row['grade'].toString();
+        }
+        xp = (row['xp'] as num?)?.toInt() ?? xp;
+        results.clear();
+        if (row['results'] is List) {
+          for (final item in (row['results'] as List)) {
+            if (item is Map<String, dynamic>) {
+              results.add(Result.fromJson(item));
+            } else if (item is Map) {
+              results.add(Result.fromJson(Map<String, dynamic>.from(item)));
+            }
+          }
+        }
+      } else {
+        name ??= user.email?.split('@').first ?? 'طالب';
+        await _syncProfile();
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _syncProfile() async {
+    try {
+      final user = _sb.auth.currentUser;
+      if (user == null) return;
+      await _sb.from('profiles').upsert({
+        'id': user.id,
+        'name': name,
+        'grade': grade,
+        'xp': xp,
+        'results': results.map((e) => e.toJson()).toList(),
+        'updated_at': DateTime.now().toIso8601String(),
+      });
+    } catch (_) {}
+  }
+
   void login(String n, [String? g]) {
     name = n;
     if (g != null) grade = g;
     notifyListeners();
+    unawaited(_syncProfile());
   }
 
   void logout() {
@@ -102,12 +181,24 @@ class AppState extends ChangeNotifier {
     xp = 0;
     results.clear();
     notifyListeners();
+    unawaited(() async {
+      try {
+        await _sb.auth.signOut();
+      } catch (_) {}
+    }());
   }
 
   void finish(Result r) {
     results.add(r);
     xp += r.score * 10;
     notifyListeners();
+    unawaited(_syncProfile());
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
   }
 }
 
@@ -393,7 +484,7 @@ class Nav extends StatelessWidget {
                 ),
             const SizedBox(width: 8),
             app.loggedIn
-                ? Btn(app.name!, () => context.go('/profile'), small: true)
+                ? Btn(app.name ?? 'حسابي', () => context.go('/profile'), small: true)
                 : Btn('ابدأ مجانًا', () => context.go('/auth'), small: true),
             if (n)
               PopupMenuButton<String>(
