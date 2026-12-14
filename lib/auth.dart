@@ -12,30 +12,20 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   bool signup = true;
-  bool _codeSent = false;
   bool _loading = false;
   bool _obscurePass = true;
   String? _errorMsg;
 
   final _k = GlobalKey<FormState>();
-  String name = '',
-      grade = 'الثالث الإعدادي',
-      phone = '',
-      governorate = 'القاهرة',
-      address = '',
-      email = '',
-      password = '',
-      code = '';
+  String name = '', grade = 'الثالث الإعدادي', email = '', password = '';
 
   SupabaseClient get _sb => Supabase.instance.client;
 
-  InputDecoration _dec(String l, IconData i, {Widget? suffix, String? hint}) {
+  InputDecoration _dec(String l, IconData i, {Widget? suffix}) {
     OutlineInputBorder b(Color c, [double w = 1]) =>
         OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide(color: c, width: w));
     return InputDecoration(
       labelText: l,
-      hintText: hint,
-      hintStyle: sans(14, c: C.muted.withAlpha(160)),
       labelStyle: sans(15, c: C.muted),
       prefixIcon: Icon(i, color: C.brown),
       suffixIcon: suffix,
@@ -50,20 +40,15 @@ class _AuthPageState extends State<AuthPage> {
   Widget _f(
     String label,
     IconData ic, {
-    String? hint,
     bool obscure = false,
     bool ltr = false,
-    bool enabled = true,
-    int maxLines = 1,
     TextInputType? keyboardType,
     bool isPassword = false,
     ValueChanged<String>? on,
     String? Function(String?)? validator,
   }) =>
       TextFormField(
-        enabled: enabled,
         obscureText: obscure,
-        maxLines: maxLines,
         textDirection: ltr ? TextDirection.ltr : null,
         keyboardType: keyboardType,
         onChanged: on,
@@ -72,7 +57,6 @@ class _AuthPageState extends State<AuthPage> {
         decoration: _dec(
           label,
           ic,
-          hint: hint,
           suffix: isPassword
               ? IconButton(
                   icon: Icon(_obscurePass ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: C.muted),
@@ -82,7 +66,7 @@ class _AuthPageState extends State<AuthPage> {
         ),
       );
 
-  Future<void> _sendCode() async {
+  Future<void> _submit() async {
     if (_loading) return;
     if (!_k.currentState!.validate()) return;
 
@@ -92,61 +76,32 @@ class _AuthPageState extends State<AuthPage> {
     });
 
     final cleanName = name.trim().isNotEmpty ? name.trim() : 'طالبنا';
-    final cleanPhone = phone.trim();
-    final cleanAddress = address.trim();
     final cleanEmail = email.trim().toLowerCase();
-
-    final userMeta = {
-      'name': cleanName,
-      'grade': grade,
-      'phone': cleanPhone,
-      'governorate': governorate,
-      'address': cleanAddress,
-    };
 
     try {
       if (signup) {
         final res = await _sb.auth.signUp(
           email: cleanEmail,
           password: password,
-          data: userMeta,
+          data: {'name': cleanName, 'grade': grade},
         );
 
-        // لو تأكيد البريد غير مفعل في Supabase، يدخل مباشرة
-        if (res.session != null) {
-          app.login(cleanName, grade, cleanPhone, governorate, cleanAddress);
-          await app.loadProfile();
-          if (!mounted) return;
-          context.go('/profile');
-          return;
+        if (res.session == null) {
+          try {
+            await _sb.auth.signInWithPassword(email: cleanEmail, password: password);
+          } catch (_) {}
         }
+
+        app.login(cleanName, grade);
+        await app.loadProfile();
       } else {
-        try {
-          await _sb.auth.signInWithPassword(email: cleanEmail, password: password);
-          await app.loadProfile();
-          app.login(app.name ?? cleanName);
-          if (!mounted) return;
-          context.go('/profile');
-          return;
-        } on AuthException catch (e) {
-          if (!e.message.toLowerCase().contains('email not confirmed')) {
-            rethrow;
-          }
-        }
+        await _sb.auth.signInWithPassword(email: cleanEmail, password: password);
+        await app.loadProfile();
+        app.login(app.name ?? cleanName);
       }
 
-      // إرسال رمز تأكيد إلى البريد الإلكتروني
-      await _sb.auth.signInWithOtp(
-        email: cleanEmail,
-        shouldCreateUser: signup,
-        data: signup ? userMeta : null,
-      );
-
       if (!mounted) return;
-      setState(() {
-        _codeSent = true;
-        _errorMsg = null;
-      });
+      context.go('/profile');
     } on AuthException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -167,54 +122,6 @@ class _AuthPageState extends State<AuthPage> {
     }
   }
 
-  Future<void> _verifyCode() async {
-    if (_loading) return;
-    if (!_k.currentState!.validate()) return;
-
-    setState(() {
-      _loading = true;
-      _errorMsg = null;
-    });
-
-    final cleanName = name.trim().isNotEmpty ? name.trim() : 'طالبنا';
-    final cleanPhone = phone.trim();
-    final cleanAddress = address.trim();
-    final cleanEmail = email.trim().toLowerCase();
-
-    try {
-      await _sb.auth.verifyOTP(
-        email: cleanEmail,
-        token: code.trim(),
-        type: signup ? OtpType.signup : OtpType.email,
-      );
-
-      if (signup) {
-        app.login(cleanName, grade, cleanPhone, governorate, cleanAddress);
-      } else {
-        app.login(app.name ?? cleanName);
-      }
-      await app.loadProfile();
-
-      if (!mounted) return;
-      context.go('/profile');
-    } on AuthException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        final msg = e.message.toLowerCase();
-        if (msg.contains('invalid') || msg.contains('expired') || msg.contains('token')) {
-          _errorMsg = 'رمز التأكيد غير صحيح أو منتهي الصلاحية.';
-        } else {
-          _errorMsg = e.message;
-        }
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _errorMsg = 'حدث خطأ أثناء تأكيد الرمز.');
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
   Widget _form() => Form(
         key: _k,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -223,17 +130,13 @@ class _AuthPageState extends State<AuthPage> {
           Reveal(
             delay: 80,
             child: Text(
-              _codeSent
-                  ? 'أدخل رمز التأكيد الذي وصل إلى بريدك الإلكتروني.'
-                  : (signup ? 'سجّل بياناتك وسنرسل رمز تأكيد إلى بريدك.' : 'سجّل دخولك ببريدك الإلكتروني وكلمة المرور.'),
+              signup ? 'سجّل بياناتك لنحفظ تقدّمك وإنجازاتك.' : 'سجّل دخولك وكمّل من حيث وقفت.',
               style: sans(17, c: C.muted),
             ),
           ),
           const SizedBox(height: 26),
           _Seg(signup, (v) => setState(() {
                 signup = v;
-                _codeSent = false;
-                code = '';
                 _errorMsg = null;
               })),
           const SizedBox(height: 22),
@@ -241,60 +144,15 @@ class _AuthPageState extends State<AuthPage> {
             duration: const Duration(milliseconds: 350),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
-            child: signup && !_codeSent
+            child: signup
                 ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     _f('الاسم بالكامل', Icons.person_outline, on: (v) => name = v),
                     const SizedBox(height: 14),
-                    _f(
-                      'رقم تليفون الطالب',
-                      Icons.phone_android_outlined,
-                      hint: '01xxxxxxxxx',
-                      ltr: true,
-                      keyboardType: TextInputType.phone,
-                      on: (v) => phone = v,
-                      validator: (v) {
-                        final val = (v ?? '').trim();
-                        if (val.isEmpty) return 'مطلوب';
-                        if (!RegExp(r'^01[0125][0-9]{8}$').hasMatch(val)) {
-                          return 'أدخل رقم موبايل صحيح مكون من ١١ رقم';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 14),
                     DropdownButtonFormField<String>(
                       value: grade,
-                      isExpanded: true,
-                      items: [
-                        for (final g in grades)
-                          DropdownMenuItem(value: g, child: Text(g, style: sans(15, w: FontWeight.w700)))
-                      ],
+                      items: [for (final g in grades) DropdownMenuItem(value: g, child: Text(g, style: sans(16, w: FontWeight.w700)))],
                       onChanged: (v) => setState(() => grade = v!),
-                      decoration: _dec('المرحلة / الصف الدراسي', Icons.school_outlined),
-                    ),
-                    const SizedBox(height: 14),
-                    DropdownButtonFormField<String>(
-                      value: governorate,
-                      isExpanded: true,
-                      items: [
-                        for (final gov in governorates)
-                          DropdownMenuItem(value: gov, child: Text(gov, style: sans(15, w: FontWeight.w700)))
-                      ],
-                      onChanged: (v) => setState(() => governorate = v!),
-                      decoration: _dec('المحافظة', Icons.map_outlined),
-                    ),
-                    const SizedBox(height: 14),
-                    _f(
-                      'مكان الطالب التفصيلي (المركز / المدينة / الشارع)',
-                      Icons.location_on_outlined,
-                      hint: 'مثال: مدينة نصر أو مركز ببا',
-                      on: (v) => address = v,
-                      validator: (v) {
-                        if (v == null || v.trim().length < 2) {
-                          return 'اكتب مكانك بشكل مختصر';
-                        }
-                        return null;
-                      },
+                      decoration: _dec('الصف الدراسي', Icons.school_outlined),
                     ),
                     const SizedBox(height: 14),
                   ])
@@ -304,7 +162,6 @@ class _AuthPageState extends State<AuthPage> {
             'البريد الإلكتروني (Gmail)',
             Icons.email_outlined,
             ltr: true,
-            enabled: !_codeSent,
             keyboardType: TextInputType.emailAddress,
             on: (v) => email = v,
             validator: (v) {
@@ -314,48 +171,18 @@ class _AuthPageState extends State<AuthPage> {
               return null;
             },
           ),
-          if (!_codeSent) ...[
-            const SizedBox(height: 14),
-            _f(
-              'كلمة المرور',
-              Icons.lock_outline,
-              obscure: _obscurePass,
-              isPassword: true,
-              on: (v) => password = v,
-              validator: (v) {
-                if (v == null || v.length < 6) return 'كلمة المرور ٦ أحرف أو أرقام على الأقل';
-                return null;
-              },
-            ),
-          ],
-          if (_codeSent) ...[
-            const SizedBox(height: 14),
-            _f(
-              'رمز التأكيد',
-              Icons.mark_email_read_outlined,
-              ltr: true,
-              keyboardType: TextInputType.number,
-              on: (v) => code = v,
-              validator: (v) {
-                if ((v ?? '').trim().length < 4) return 'أدخل رمز التأكيد المرسل لبريدك';
-                return null;
-              },
-            ),
-            const SizedBox(height: 10),
-            Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
-                onPressed: _loading
-                    ? null
-                    : () => setState(() {
-                          _codeSent = false;
-                          code = '';
-                          _errorMsg = null;
-                        }),
-                child: Text('تغيير البريد الإلكتروني', style: sans(14, w: FontWeight.w700, c: C.brown)),
-              ),
-            ),
-          ],
+          const SizedBox(height: 14),
+          _f(
+            'كلمة المرور',
+            Icons.lock_outline,
+            obscure: _obscurePass,
+            isPassword: true,
+            on: (v) => password = v,
+            validator: (v) {
+              if (v == null || v.length < 6) return 'كلمة المرور ٦ أحرف أو أرقام على الأقل';
+              return null;
+            },
+          ),
           if (_errorMsg != null) ...[
             const SizedBox(height: 14),
             Container(
@@ -370,8 +197,8 @@ class _AuthPageState extends State<AuthPage> {
           ],
           const SizedBox(height: 26),
           Btn(
-            _loading ? 'جاري التنفيذ...' : (_codeSent ? 'تأكيد الرمز والدخول' : 'إرسال رمز التأكيد'),
-            _codeSent ? _verifyCode : _sendCode,
+            _loading ? 'جاري التنفيذ...' : (signup ? 'إنشاء الحساب' : 'تسجيل الدخول'),
+            _submit,
           ),
         ]),
       );
@@ -389,7 +216,7 @@ class _AuthPageState extends State<AuthPage> {
         child: SingleChildScrollView(
           padding: EdgeInsets.all(n ? 24 : 40),
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+            constraints: const BoxConstraints(maxWidth: 460),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [top, const SizedBox(height: 36), _form()]),
           ),
         ),
