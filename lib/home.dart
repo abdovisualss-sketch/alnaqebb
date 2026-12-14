@@ -199,6 +199,16 @@ class _Grades extends StatelessWidget {
 class _GradeCard extends StatelessWidget {
   final int i;
   const _GradeCard(this.i);
+
+  String _arIndex(int index) {
+    const digits = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    final numStr = (index + 1).toString().padLeft(2, '0');
+    return numStr.split('').map((ch) {
+      final d = int.tryParse(ch);
+      return d != null ? digits[d] : ch;
+    }).join();
+  }
+
   @override
   Widget build(BuildContext context) => Tilt(
         max: .2,
@@ -208,7 +218,7 @@ class _GradeCard extends StatelessWidget {
             color: h ? sticky : paper,
             angle: h ? 0 : (i.isEven ? -.025 : .025),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('ملف ${['٠١', '٠٢', '٠٣', '٠٤'][i]}', style: disp(34, w: FontWeight.w900, c: thread)),
+              Text('ملف ${_arIndex(i)}', style: disp(34, w: FontWeight.w900, c: thread)),
               const SizedBox(height: 18),
               Text(grades[i], style: disp(24)),
               const SizedBox(height: 6),
